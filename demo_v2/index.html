@@ -84,6 +84,22 @@ import AircallWorkspace from 'aircall-everywhere'</code></pre>
               >.
             </p>
 
+            <% if (htmlWebpackPlugin.options.enableWorkspaceUrlOverride) { %>
+            <div class="form-group">
+              <label for="workspace-url">Workspace URL</label>
+              <input
+                type="url"
+                class="form-control"
+                id="workspace-url"
+                aria-describedby="workspace-url-help"
+              />
+              <div>
+                <small id="workspace-url-help" class="form-text">
+                  Leave blank to use the default. Reload the page to switch URLs.
+                </small>
+              </div>
+            </div>
+            <% } %>
             <button class="button" id="load-workspace-button">Load workspace</button>
             <pre class="prettyprint"><code id="user-info">// user informations</code></pre>
 

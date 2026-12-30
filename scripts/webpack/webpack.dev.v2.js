@@ -40,6 +40,7 @@ module.exports = () => {
       filename: 'index.html',
       inject: true,
       template: `${demoPath}/index.html`,
+      enableWorkspaceUrlOverride: true,
       chunks: ['demo'],
       minify: {
         removeComments: true,

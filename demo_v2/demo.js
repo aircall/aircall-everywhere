@@ -65,11 +65,37 @@ const addCallLog = (id, payload, log) => {
 const loadWorkspaceButton = document.querySelector('#load-workspace-button');
 const dialButton = document.querySelector('#dial-button');
 const isLoginButton = document.querySelector('#is-login-button');
+const workspaceUrlInput = document.querySelector('#workspace-url');
+
+if (workspaceUrlInput) {
+  workspaceUrlInput.addEventListener('input', () => workspaceUrlInput.setCustomValidity(''));
+}
 
 // loading workspace button clicked
 loadWorkspaceButton.addEventListener(
   'click',
   () => {
+    let workspaceUrl;
+    const override = workspaceUrlInput && workspaceUrlInput.value.trim();
+    if (override) {
+      try {
+        const url = new URL(override);
+        if (url.protocol !== 'https:' || url.username || url.password) {
+          throw new Error('Expected an HTTPS URL without credentials');
+        }
+        workspaceUrl = url.href;
+      } catch {
+        workspaceUrlInput.setCustomValidity(
+          'Enter a valid HTTPS Workspace URL without credentials.'
+        );
+        workspaceUrlInput.reportValidity();
+        return;
+      }
+    }
+    if (workspaceUrlInput) {
+      workspaceUrlInput.disabled = true;
+    }
+
     // we show the workspace
     // workspace icon
     const workspaceButtonIcon = document.querySelector('#workspace-aircall');
@@ -91,6 +117,7 @@ loadWorkspaceButton.addEventListener(
     // we load the workspace via the library
     const aircallWorkspace = new AircallWorkspace({
       domToLoadWorkspace: '#workspace',
+      workspaceUrl,
       onLogin: (settings) => {
         // we set data and status
         setStatusData('#user-info', settings, '// user informations');

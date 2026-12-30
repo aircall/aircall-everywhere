@@ -1,8 +1,28 @@
+const DEFAULT_WORKSPACE_URL = 'https://workspace.aircall.io';
+
+function parseWorkspaceUrl(value) {
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+      return new URL(DEFAULT_WORKSPACE_URL);
+    }
+    // The legacy production entry point redirects to HTTPS. Keep custom origins exact.
+    if (url.origin === 'http://workspace.aircall.io') {
+      url.protocol = 'https:';
+    }
+    return url;
+  } catch {
+    return new URL(DEFAULT_WORKSPACE_URL);
+  }
+}
+
 class AircallWorkspace {
   constructor(opts = { debug: true }) {
     // internal vars
     // window object of loaded aircall phone
     this.workspaceWindow = null;
+    this.workspaceIframe = null;
+    this.manualWorkspaceSource = null;
     this.integrationSettings = {};
     this.path = null;
     this.userSettings = {};
@@ -10,13 +30,10 @@ class AircallWorkspace {
 
     this.workspaceLoginState = false;
 
-    const URL_REGEX = /https?:\/\/(www\.)?[-a-zA-Z0-9@:%._\+~#=]{2,256}\.[a-z]{2,6}\b([-a-zA-Z0-9@:%_\+.~#?&//=]*)/gi;
-
-    // options passed
-    this.workspaceUrl =
-      opts.workspaceUrl !== undefined && URL_REGEX.test(opts.workspaceUrl) === true
-        ? opts.workspaceUrl
-        : 'https://workspace.aircall.io';
+    // Use the same URL for the iframe and the expected message origin.
+    const workspaceUrl = parseWorkspaceUrl(opts.workspaceUrl);
+    this.workspaceUrl = workspaceUrl.href;
+    this.workspaceOrigin = workspaceUrl.origin;
     this.domToLoadWorkspace = opts.domToLoadWorkspace;
     this.integrationToLoad = opts.integrationToLoad;
     this.path = opts.path;
@@ -80,7 +97,13 @@ class AircallWorkspace {
     // we get the passed dom
     try {
       const el = document.querySelector(this.domToLoadWorkspace);
-      el.innerHTML = `<iframe allow="microphone; autoplay; clipboard-read; clipboard-write; hid" src="${this.getUrlToLoad()}" style="${sizeStyle}"></iframe>`;
+      const iframe = document.createElement('iframe');
+      iframe.setAttribute('allow', 'microphone; autoplay; clipboard-read; clipboard-write; hid');
+      iframe.src = this.getUrlToLoad();
+      iframe.style.cssText = sizeStyle;
+      el.textContent = '';
+      this.workspaceIframe = iframe;
+      el.appendChild(iframe);
     } catch (e) {
       // couldnt query the dom wanted
       this._log(
@@ -95,15 +118,33 @@ class AircallWorkspace {
     this.w.addEventListener(
       'message',
       (event) => {
-        this._log('info', '[AircallEverywhere] [event listener] received event', event);
-        // we test if our format object is present. if not, we stop
-        const matchPrefixRegex = /^apm_phone_/;
-        if (!event.data || !event.data.name || !matchPrefixRegex.test(event.data.name)) {
+        if (
+          !event.data ||
+          typeof event.data.name !== 'string' ||
+          !/^apm_phone_/.test(event.data.name)
+        ) {
           return false;
         }
 
-        // initialisation message
-        if (event.data.name === 'apm_phone_loaded') {
+        const isInit = event.data.name === 'apm_phone_loaded';
+        const isExpectedSource = this.domToLoadWorkspace
+          ? this.workspaceIframe && event.source === this.workspaceIframe.contentWindow
+          : this.manualWorkspaceSource
+          ? event.source === this.manualWorkspaceSource
+          : isInit;
+        if (event.origin !== this.workspaceOrigin || !event.source || !isExpectedSource) {
+          this._log(
+            'warn',
+            '[AircallEverywhere] Ignored message from an unexpected origin or window'
+          );
+          return false;
+        }
+
+        if (isInit) {
+          // A manually embedded Workspace has no iframe reference until the first handshake.
+          if (!this.domToLoadWorkspace) {
+            this.manualWorkspaceSource = event.source;
+          }
           this._handleInitMessage(event);
           return;
         }
@@ -180,7 +221,9 @@ class AircallWorkspace {
   }
 
   getUrlToLoad() {
-    return `${this.workspaceUrl}?integration=generic`;
+    const url = new URL(this.workspaceUrl);
+    url.searchParams.set('integration', 'generic');
+    return url.href;
   }
 
   on(eventName, callback) {
