@@ -86,7 +86,7 @@ All events from the workspace with the payload associated:
     call_id: 12345
   }
   ```
-- `outgoing_call`: an outgoing call has started
+- `outgoing_call`: an outgoing call has reached the ringing state. This includes calls initiated through the Public API via [`POST /v1/users/:id/calls`](https://developers.aircall.io/api-references/#start-an-outbound-call).
   ```javascript
   {
     from: '+15557543010',
@@ -114,7 +114,7 @@ All events from the workspace with the payload associated:
     call_id: 12345
   }
   ```
-- `external_dial`: a dial has been made from outside of the workspace (api/extension)
+- `external_dial`: Workspace has prefilled the dial pad through the Public API via [`POST /v1/users/:id/dial`](https://developers.aircall.io/api-references/#dial-a-phone-number-in-aircall-workspace) or the Aircall browser extension. This does not start a call.
   ```javascript
   {
     phone_number: '+15557543010';
