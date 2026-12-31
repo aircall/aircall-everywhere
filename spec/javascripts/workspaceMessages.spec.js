@@ -92,6 +92,47 @@ it('binds a manual embed to the first valid handshake and keeps that source afte
   expect(onLogin).toHaveBeenCalledTimes(2);
 });
 
+it('reconnects a manual embed to a replacement iframe after the previous one is gone', () => {
+  const { sdk, receive, onLogin } = setup({ path: 'contacts', integrationToLoad: 'zendesk' });
+  const source = { closed: false, postMessage: jest.fn() };
+  const replacement = { closed: false, postMessage: jest.fn() };
+  const onEvent = jest.fn();
+  sdk.on('example', onEvent);
+
+  receive('loaded', { source, value: { id: 'previous-user' } });
+  receive('integration_settings', { source, value: { previous: true } });
+  expect(onLogin).toHaveBeenCalledWith({
+    user: { id: 'previous-user' },
+    settings: { previous: true },
+  });
+
+  source.closed = true;
+  receive('loaded', { source });
+  receive('loaded', { origin: 'https://unrelated.example', source: replacement });
+  receive('example', { source });
+  receive('example', { source: replacement });
+  expect(source.postMessage).toHaveBeenCalledTimes(2);
+  expect(replacement.postMessage).not.toHaveBeenCalled();
+  expect(onEvent).not.toHaveBeenCalled();
+
+  receive('loaded', { source: replacement, value: { id: 'replacement-user' } });
+  expect(replacement.postMessage).toHaveBeenCalledWith(
+    { name: 'apm_app_isready', path: 'contacts' },
+    productionOrigin
+  );
+  expect(onLogin).toHaveBeenCalledTimes(1);
+  receive('integration_settings', { source: replacement, value: { replacement: true } });
+  expect(onLogin).toHaveBeenLastCalledWith({
+    user: { id: 'replacement-user' },
+    settings: { replacement: true },
+  });
+  expect(onLogin).toHaveBeenCalledTimes(2);
+  receive('example', { source });
+  receive('example', { source: replacement, value: 'reconnected' });
+  expect(onEvent).toHaveBeenCalledTimes(1);
+  expect(onEvent).toHaveBeenCalledWith('reconnected');
+});
+
 it('normalizes the legacy production HTTP URL to HTTPS for both the iframe and messages', () => {
   const { sdk, receive, onLogin } = setup({ workspaceUrl: 'http://workspace.aircall.io' });
   const source = { postMessage: jest.fn() };

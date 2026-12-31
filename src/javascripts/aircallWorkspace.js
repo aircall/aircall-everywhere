@@ -72,9 +72,11 @@ class AircallWorkspace {
     }
   }
 
-  _resetData() {
+  _resetData({ preservePath = false } = {}) {
     this.workspaceWindow = null;
-    this.path = null;
+    if (!preservePath) {
+      this.path = null;
+    }
     this.integrationSettings = {};
     this.userSettings = {};
     this.workspaceLoginState = false;
@@ -127,11 +129,13 @@ class AircallWorkspace {
         }
 
         const isInit = event.data.name === 'apm_phone_loaded';
+        const previousManualSourceClosed =
+          this.manualWorkspaceSource && this.manualWorkspaceSource.closed === true;
         const isExpectedSource = this.domToLoadWorkspace
           ? this.workspaceIframe && event.source === this.workspaceIframe.contentWindow
-          : this.manualWorkspaceSource
+          : this.manualWorkspaceSource && !previousManualSourceClosed
           ? event.source === this.manualWorkspaceSource
-          : isInit;
+          : isInit && event.source && event.source.closed !== true;
         if (event.origin !== this.workspaceOrigin || !event.source || !isExpectedSource) {
           this._log(
             'warn',
@@ -141,8 +145,11 @@ class AircallWorkspace {
         }
 
         if (isInit) {
-          // A manually embedded Workspace has no iframe reference until the first handshake.
           if (!this.domToLoadWorkspace) {
+            // A removed iframe's WindowProxy reports closed. Reset the old session before rebinding.
+            if (previousManualSourceClosed) {
+              this._resetData({ preservePath: true });
+            }
             this.manualWorkspaceSource = event.source;
           }
           this._handleInitMessage(event);
