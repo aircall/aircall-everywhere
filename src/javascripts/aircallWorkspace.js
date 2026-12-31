@@ -144,6 +144,9 @@ class AircallWorkspace {
           return false;
         }
 
+        // Log the validated event name without exposing its payload.
+        this._log('info', '[AircallEverywhere] [event listener] received event', event.data.name);
+
         if (isInit) {
           if (!this.domToLoadWorkspace) {
             // A removed iframe's WindowProxy reports closed. Reset the old session before rebinding.

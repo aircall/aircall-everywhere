@@ -39,6 +39,29 @@ it('ignores messages from outside the configured origin, even from the right ifr
   expect(onLogout).not.toHaveBeenCalled();
 });
 
+it('logs only the event name for received Workspace messages in debug mode', () => {
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    document.body.innerHTML = '<div id="workspace"></div>';
+    const { receive } = setup({ debug: true, domToLoadWorkspace: '#workspace' });
+    const source = document.querySelector('#workspace iframe').contentWindow;
+
+    receive('loaded', { origin: 'https://unrelated.example', source });
+    expect(info).not.toHaveBeenCalled();
+
+    receive('loaded', { source, value: { email: 'agent@example.test' } });
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith(
+      '[AircallEverywhere] [event listener] received event',
+      'apm_phone_loaded'
+    );
+  } finally {
+    info.mockRestore();
+    warn.mockRestore();
+  }
+});
+
 it('only accepts the iframe the SDK created and allows it to log in again', () => {
   document.body.innerHTML = '<div id="workspace"></div>';
   const { sdk, receive, onLogin, onLogout } = setup({ domToLoadWorkspace: '#workspace' });
