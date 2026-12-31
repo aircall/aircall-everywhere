@@ -1,13 +1,12 @@
 /* tests index */
 import AircallWorkspace from '../../src/javascripts/aircallWorkspace.js';
-import { HTMLElements, querySpy } from '../mocks.js';
 
 jest.useFakeTimers();
 
 describe('Aircall SDK Library', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
-    document.querySelector = querySpy;
+    document.body.innerHTML = '<div id="workspace"></div>';
   });
 
   it('should be initialized', () => {
@@ -64,7 +63,7 @@ describe('Aircall SDK Library', () => {
       const ap = new AircallWorkspace({
         workspaceUrl: 'https://toto.toto.com',
       });
-      expect(ap.workspaceUrl).toEqual('https://toto.toto.com');
+      expect(ap.workspaceUrl).toEqual('https://toto.toto.com/');
     });
   });
 
@@ -105,38 +104,28 @@ describe('Aircall SDK Library', () => {
       expect(ap._createWorkspaceIframe).toBeDefined();
     });
 
-    it('should set an iframe inside the specified dom', () => {
+    it.each([
+      ['big', '666px', '376px'],
+      ['small', '600px', '376px'],
+      ['auto', '100%', '100%'],
+    ])('should set up the %s iframe in the specified container', (size, height, width) => {
       ap.domToLoadWorkspace = '#workspace';
+      ap.size = size;
       ap._createWorkspaceIframe();
-      expect(HTMLElements['#workspace'].innerHTML).toEqual(
-        '<iframe allow="microphone; autoplay; clipboard-read; clipboard-write; hid" src="https://workspace.aircall.io?integration=generic" style="height:666px; width:376px;"></iframe>'
+      const iframe = document.querySelector('#workspace iframe');
+      expect(iframe.src).toBe('https://workspace.aircall.io/?integration=generic');
+      expect(iframe.getAttribute('allow')).toBe(
+        'microphone; autoplay; clipboard-read; clipboard-write; hid'
       );
+      expect(iframe.style.height).toBe(height);
+      expect(iframe.style.width).toBe(width);
     });
 
-    it('should set an iframe with small size depending on the size option', () => {
-      ap.domToLoadWorkspace = '#workspace';
-      ap.size = 'small';
+    it('logs an error if the container does not exist', () => {
+      ap.domToLoadWorkspace = '#missing';
+      const log = jest.spyOn(console, 'error').mockImplementation(() => {});
       ap._createWorkspaceIframe();
-      expect(HTMLElements['#workspace'].innerHTML).toEqual(
-        '<iframe allow="microphone; autoplay; clipboard-read; clipboard-write; hid" src="https://workspace.aircall.io?integration=generic" style="height:600px; width:376px;"></iframe>'
-      );
-    });
-
-    it('should set an iframe with auto size depending on the size option', () => {
-      ap.domToLoadWorkspace = '#workspace';
-      ap.size = 'auto';
-      ap._createWorkspaceIframe();
-      expect(HTMLElements['#workspace'].innerHTML).toEqual(
-        '<iframe allow="microphone; autoplay; clipboard-read; clipboard-write; hid" src="https://workspace.aircall.io?integration=generic" style="height:100%; width:100%;"></iframe>'
-      );
-    });
-
-    it('should throw an error if dom doesnt exist', () => {
-      ap.domToLoadWorkspace = '#workspace';
-      document.querySelector = () => {
-        return null;
-      };
-      expect(ap._createWorkspaceIframe).toThrow();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('#missing'), expect.any(Error));
     });
   });
 
@@ -172,108 +161,51 @@ describe('Aircall SDK Library', () => {
       jest.advanceTimersByTime(101);
     });
 
-    it('should launch _handleInitMessage if init message received', () => {
-      const win = {
-        addEventListener: (type, callback, bool) => {
-          setTimeout(() => {
-            callback({ data: { name: 'apm_phone_loaded' } });
-          }, 100);
-        },
-      };
+    const connect = (options) => {
+      const host = { addEventListener: jest.fn() };
+      const app = new AircallWorkspace({ window: host, ...options });
+      const listener = host.addEventListener.mock.calls[0][1];
+      const source = { postMessage: jest.fn() };
+      const receive = (name, value) =>
+        listener({ origin: 'https://workspace.aircall.io', source, data: { name, value } });
+      receive('apm_phone_loaded');
+      return { app, receive, source };
+    };
 
-      const ap = new AircallWorkspace({ window: win });
-      jest.spyOn(ap, '_handleInitMessage').mockImplementation();
-      jest.advanceTimersByTime(101);
-      expect(ap._handleInitMessage).toHaveBeenCalled();
+    it('should acknowledge the initial message', () => {
+      const { source } = connect();
+      expect(source.postMessage).toHaveBeenCalledWith(
+        { name: 'apm_app_isready', path: undefined },
+        'https://workspace.aircall.io'
+      );
     });
 
-    it('should set integration settings if settings event received', () => {
-      const win = {
-        addEventListener: (type, callback, bool) => {
-          setTimeout(() => {
-            callback({ data: { name: 'apm_phone_integration_settings', value: { foo: 'bar' } } });
-          }, 100);
-        },
-      };
-
-      const ap = new AircallWorkspace({ window: win });
-      jest.advanceTimersByTime(101);
-      expect(ap.integrationSettings).toEqual({ foo: 'bar' });
+    it('should set integration settings and emit login after receiving them', () => {
+      const onLogin = jest.fn();
+      const { app, receive } = connect({ integrationToLoad: 'zendesk', onLogin });
+      expect(onLogin).not.toHaveBeenCalled();
+      receive('apm_phone_integration_settings', { foo: 'bar' });
+      expect(app.integrationSettings).toEqual({ foo: 'bar' });
+      expect(onLogin).toHaveBeenCalledWith({ user: {}, settings: { foo: 'bar' } });
     });
 
-    it('should launch onLogin callback if defined after integration settings received, with integration data', (done) => {
-      const win = {
-        addEventListener: (type, callback, bool) => {
-          setTimeout(() => {
-            callback({ data: { name: 'apm_phone_integration_settings', value: { foo: 'bar' } } });
-          }, 100);
-        },
-      };
-
-      const ap = new AircallWorkspace({
-        window: win,
-        onLogin: (data) => {
-          if (data.settings.foo === 'bar') {
-            done();
-          }
-        },
-      });
-      jest.advanceTimersByTime(101);
+    it('should reset connection data and emit logout', () => {
+      const onLogout = jest.fn();
+      const { app, receive } = connect({ onLogout });
+      receive('apm_phone_logout');
+      expect(app.workspaceWindow).toBeNull();
+      expect(onLogout).toHaveBeenCalledTimes(1);
     });
 
-    it('should launch _resetData function if logout event received', () => {
-      const win = {
-        addEventListener: (type, callback, bool) => {
-          setTimeout(() => {
-            callback({ data: { name: 'apm_phone_logout' } });
-          }, 100);
-        },
-      };
-
-      const ap = new AircallWorkspace({
-        window: win,
-      });
-      jest.spyOn(ap, '_resetData').mockImplementation();
-      jest.advanceTimersByTime(101);
-      expect(ap._resetData).toHaveBeenCalled();
-    });
-
-    it('should launch onLogout callback if logout event received', (done) => {
-      const win = {
-        addEventListener: (type, callback, bool) => {
-          setTimeout(() => {
-            callback({ data: { name: 'apm_phone_logout' } });
-          }, 100);
-        },
-      };
-
-      const ap = new AircallWorkspace({
-        window: win,
-        onLogout: () => {
-          done();
-        },
-      });
-      jest.advanceTimersByTime(101);
-    });
-
-    it('should loop on registered events and trigger registered callback if event is a match', (done) => {
-      const win = {
-        addEventListener: (type, callback, bool) => {
-          setTimeout(() => {
-            callback({ data: { name: 'apm_phone_my_event' } });
-          }, 100);
-        },
-      };
-      const ap = new AircallWorkspace({ window: win });
-      ap.eventsRegistered = {
-        my_event: () => {
-          done();
-        },
-        my_other_event: () => {
-          done();
-        },
-      };
-      jest.advanceTimersByTime(101);
+    it('should trigger only the matching registered callback', () => {
+      const { app, receive } = connect();
+      const onMatch = jest.fn();
+      const onOther = jest.fn();
+      app.on('my_event', onMatch);
+      app.on('my_other_event', onOther);
+      receive('apm_phone_my_event', { foo: 'bar' });
+      expect(onMatch).toHaveBeenCalledWith({ foo: 'bar' });
+      expect(onOther).not.toHaveBeenCalled();
     });
   });
 

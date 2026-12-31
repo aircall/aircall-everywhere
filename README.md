@@ -12,6 +12,7 @@ You need to create an instance to use the library. The constructor has a setting
 - `onLogout`: Callback function after the user logs out of the workspace. It will triggers everytime the user logs out.
 - `integrationToLoad`: You can specify a CRM from which specific settings can be retrieved. Only `zendesk` or `hubspot` available for now. You can ignore this if you have your own CRM.
 - `domToLoadWorkspace`: You must specify in which element you want to load the workspace. Query selector string.
+- `workspaceUrl`: Optional. Defaults to `https://workspace.aircall.io`. For a custom Workspace URL, use one whose origin (scheme, hostname, and port) matches the iframe's final origin after any redirects.
 - `size`: You can specify a preset for the size of the workspace loaded. 3 possibilities:
   - `big`: 666px by 376px. Recommanded and default value
   - `small`: 600px by 376px
